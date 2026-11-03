@@ -1,0 +1,160 @@
+import type { APIRoute } from "astro";
+import { MediaRepository } from "emdash";
+import { getDb } from "emdash/runtime";
+
+export const prerender = false;
+
+type ByteRange =
+	| { offset: number; length?: number }
+	| { suffix: number };
+
+function parseRangeHeader(header: string | null): ByteRange | null {
+	if (!header?.toLowerCase().startsWith("bytes=")) return null;
+	const parts = header.slice("bytes=".length).split(",").map((part) => part.trim());
+	if (parts.length !== 1) return null;
+
+	const match = /^(\d*)-(\d*)$/.exec(parts[0]);
+	if (!match) return null;
+	const [, start = "", end = ""] = match;
+
+	if (!start) {
+		const suffix = Number(end);
+		return end && Number.isSafeInteger(suffix) ? { suffix } : null;
+	}
+
+	const offset = Number(start);
+	if (!Number.isSafeInteger(offset)) return null;
+	if (!end) return { offset };
+
+	const last = Number(end);
+	return Number.isSafeInteger(last) && last >= offset
+		? { offset, length: last - offset + 1 }
+		: null;
+}
+
+function resolveByteRange(range: ByteRange, size: number): { offset: number; length: number } | null {
+	if ("suffix" in range) {
+		const length = Math.min(range.suffix, size);
+		return length > 0 ? { offset: size - length, length } : null;
+	}
+
+	const length = Math.min(range.length ?? size, size - range.offset);
+	return range.offset >= 0 && length > 0 ? { offset: range.offset, length } : null;
+}
+
+function contentDisposition(filename: string): string {
+	const safeAscii = filename
+		.normalize("NFKD")
+		.replace(/[\x00-\x1F\x7F"\\/<>:|?*]/g, "-")
+		.replace(/[^\x20-\x7E]/g, "")
+		.trim() || "document.pdf";
+	const encoded = encodeURIComponent(filename).replace(
+		/['()*]/g,
+		(character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+	);
+	return `inline; filename="${safeAscii}"; filename*=UTF-8''${encoded}`;
+}
+
+function notFound(): Response {
+	return new Response("Not found", { status: 404 });
+}
+
+async function servePdf(context: Parameters<APIRoute>[0]): Promise<Response> {
+	const { id: routeId } = context.params;
+	const id = routeId?.replace(/\.pdf$/i, "");
+	const emdash = context.locals.emdash;
+
+	if (!id || !/^[0-9A-HJKMNP-TV-Z]{26}$/i.test(id) || !emdash?.storage) {
+		return notFound();
+	}
+
+	let db = emdash.db;
+	if (!db) {
+		try {
+			db = await getDb();
+		} catch {
+			return notFound();
+		}
+	}
+
+	const mediaRepository = new MediaRepository(db);
+	let media = await mediaRepository.findById(id);
+
+	// EmDash's public media URLs historically used storage keys, while newer
+	// site links use media IDs. Resolve both forms so existing links continue
+	// to work during and after the migration.
+	if (!media) {
+		const storageKeyCandidates = [id, `${id}.pdf`];
+		for (const storageKey of storageKeyCandidates) {
+			const row = await emdash.db
+				.selectFrom("media")
+				.selectAll()
+				.where("storage_key", "=", storageKey)
+				.executeTakeFirst();
+			if (row) {
+				media = {
+					id: row.id,
+					filename: row.filename,
+					mimeType: row.mime_type,
+					size: row.size,
+					width: row.width,
+					height: row.height,
+					focalX: row.focal_x,
+					focalY: row.focal_y,
+					alt: row.alt,
+					caption: row.caption,
+					storageKey: row.storage_key,
+					status: row.status as "pending" | "ready" | "failed",
+					contentHash: row.content_hash,
+					blurhash: row.blurhash,
+					dominantColor: row.dominant_color,
+					createdAt: row.created_at,
+					authorId: row.author_id,
+					folderId: row.folder_id,
+				};
+				break;
+			}
+		}
+	}
+	if (!media || media.status !== "ready" || media.mimeType !== "application/pdf") {
+		return notFound();
+	}
+
+	const range = parseRangeHeader(context.request.headers.get("Range"));
+	const result = range
+		? await emdash.storage.download(media.storageKey, { range })
+		: await emdash.storage.download(media.storageKey);
+	const served = result.range ?? (range ? resolveByteRange(range, result.size) : null);
+
+	if (range && !served) {
+		return new Response(null, {
+			status: 416,
+			headers: { "Content-Range": `bytes */${result.size}` },
+		});
+	}
+
+	const headers = new Headers({
+		"Content-Type": "application/pdf",
+		"Content-Disposition": contentDisposition(media.filename),
+		"Cache-Control": "public, max-age=0, must-revalidate",
+		"X-Content-Type-Options": "nosniff",
+		"Content-Security-Policy":
+			"sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+		"Accept-Ranges": "bytes",
+	});
+
+	if (served) {
+		headers.set("Content-Range", `bytes ${served.offset}-${served.offset + served.length - 1}/${result.size}`);
+		headers.set("Content-Length", String(served.length));
+		return new Response(context.request.method === "HEAD" ? null : result.body, {
+			status: 206,
+			headers,
+		});
+	}
+
+	headers.set("Content-Length", String(result.size));
+	return new Response(context.request.method === "HEAD" ? null : result.body, { headers });
+}
+
+export const GET: APIRoute = servePdf;
+export const HEAD: APIRoute = servePdf;
