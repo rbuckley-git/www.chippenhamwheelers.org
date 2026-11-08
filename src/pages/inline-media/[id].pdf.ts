@@ -61,10 +61,14 @@ function notFound(): Response {
 
 async function servePdf(context: Parameters<APIRoute>[0]): Promise<Response> {
 	const { id: routeId } = context.params;
-	const id = routeId?.replace(/\.pdf$/i, "");
+	const routeValue = routeId?.replace(/\.pdf$/i, "");
 	const emdash = context.locals.emdash;
 
-	if (!id || !/^[0-9A-HJKMNP-TV-Z]{26}$/i.test(id) || !emdash?.storage) {
+	if (
+		!routeValue ||
+		!/^[0-9A-HJKMNP-TV-Z]+(?:\.[0-9A-HJKMNP-TV-Z]+)?$/i.test(routeValue) ||
+		!emdash?.storage
+	) {
 		return notFound();
 	}
 
@@ -78,15 +82,17 @@ async function servePdf(context: Parameters<APIRoute>[0]): Promise<Response> {
 	}
 
 	const mediaRepository = new MediaRepository(db);
-	let media = await mediaRepository.findById(id);
+	let media = /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(routeValue)
+		? await mediaRepository.findById(routeValue)
+		: undefined;
 
 	// EmDash's public media URLs historically used storage keys, while newer
 	// site links use media IDs. Resolve both forms so existing links continue
 	// to work during and after the migration.
 	if (!media) {
-		const storageKeyCandidates = [id, `${id}.pdf`];
+		const storageKeyCandidates = [routeValue, `${routeValue}.pdf`];
 		for (const storageKey of storageKeyCandidates) {
-			const row = await emdash.db
+			const row = await db
 				.selectFrom("media")
 				.selectAll()
 				.where("storage_key", "=", storageKey)
