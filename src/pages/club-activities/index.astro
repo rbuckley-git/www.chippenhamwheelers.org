@@ -1,6 +1,6 @@
 ---
 import { getEmDashEntry, getSeoMeta, getSiteSettings, MediaRepository } from "emdash";
-import { PortableText } from "emdash/ui";
+import { PortableText, type PortableTextBlock } from "emdash/ui";
 import Base from "../../layouts/Base.astro";
 import ImportedContentImage from "../../components/ImportedContentImage.astro";
 import PageContentBlock from "../../components/PageContentBlock.astro";
@@ -20,8 +20,8 @@ if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
 const { siteTitle } = resolveStarterSiteIdentity(await getSiteSettings());
 const media = Astro.locals.emdash?.db ? new MediaRepository(Astro.locals.emdash.db) : null;
 const content = await resolveImportedMedia(page.data.content ?? [], media);
-const renderedContent = transformMigratedTables(content);
-const hasContentHeading = Array.isArray(renderedContent) && renderedContent.some((node) => {
+const renderedContent = transformMigratedTables(content) as PortableTextBlock[];
+const hasContentHeading = renderedContent.some((node) => {
 	if (!node || typeof node !== "object") return false;
 	const block = node as { _type?: string; style?: string };
 	return block._type === "block" && ["h1", "h2", "h3", "h4", "h5", "h6"].includes(block.style ?? "");

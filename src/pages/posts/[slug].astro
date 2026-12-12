@@ -6,7 +6,7 @@ import {
 	getSiteSettings,
 	getEmDashCollection,
 } from "emdash";
-import { Image, PortableText } from "emdash/ui";
+import { Image, PortableText, type PortableTextBlock } from "emdash/ui";
 import Base from "../../layouts/Base.astro";
 import PostSidebar from "../../components/PostSidebar.astro";
 import { resolveStarterSiteIdentity } from "../../utils/site-identity";
@@ -90,7 +90,7 @@ const author = post.data.byline?.displayName;
 			}
 
 			<div class="post-content">
-				<PortableText value={transformMigratedTables(post.data.content)} />
+				<PortableText value={transformMigratedTables(post.data.content) as PortableTextBlock[]} />
 			</div>
 
 			{

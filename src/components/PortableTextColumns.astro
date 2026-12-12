@@ -1,11 +1,11 @@
 ---
-import { PortableText } from "emdash/ui";
+import { PortableText, type PortableTextBlock } from "emdash/ui";
 import ImportedIframe from "./ImportedIframe.astro";
 
 interface Props {
 	node: {
 		columns: Array<{
-			content: unknown[];
+			content: PortableTextBlock[];
 			width?: string;
 		}>;
 	};

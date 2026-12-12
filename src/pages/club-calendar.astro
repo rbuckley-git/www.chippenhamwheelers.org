@@ -1,6 +1,6 @@
 ---
 import { getEmDashEntry, getSeoMeta, getSiteSettings, MediaRepository } from "emdash";
-import { PortableText } from "emdash/ui";
+import { PortableText, type PortableTextBlock } from "emdash/ui";
 import Base from "../layouts/Base.astro";
 import ImportedContentImage from "../components/ImportedContentImage.astro";
 import PageContentBlock from "../components/PageContentBlock.astro";
@@ -28,7 +28,8 @@ const seo = getSeoMeta(page, {
 });
 const media = Astro.locals.emdash?.db ? new MediaRepository(Astro.locals.emdash.db) : null;
 const content = await resolveImportedMedia(page.data.content ?? [], media);
-const hasContentHeading = Array.isArray(content) && content.some((node) => {
+const portableTextContent = content as PortableTextBlock[];
+const hasContentHeading = portableTextContent.some((node) => {
 	if (!node || typeof node !== "object") return false;
 	const block = node as { _type?: string; style?: string };
 	return block._type === "block" && ["h1", "h2", "h3", "h4", "h5", "h6"].includes(block.style ?? "");
@@ -47,7 +48,7 @@ const hasContentHeading = Array.isArray(content) && content.some((node) => {
 		{!hasContentHeading && <h1 class="page-content__title" {...page.edit.title}>{page.data.title}</h1>}
 		<div class="page-content__body" {...page.edit.content}>
 			<PortableText
-				value={content}
+				value={portableTextContent}
 				components={{
 					block: PageContentBlock,
 					type: { image: ImportedContentImage, htmlBlock: ImportedIframe, embed: ImportedEmbed },

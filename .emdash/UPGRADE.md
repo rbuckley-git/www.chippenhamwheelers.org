@@ -1,11 +1,15 @@
 # EmDash upgrade work order
 
-This file is the handoff for upgrading the project at `/Users/richb/git/www.chippenhamwheelers.org` to the npm `latest` release. The updater resolved the direct packages, changed and installed them where needed, refreshed the project EmDash skills, and compared the installed core migration manifests. It did not edit application code, apply a database migration, or deploy the site.
+This file is the handoff for upgrading the project at `/Users/richb/git/www.chippenhamwheelers.org` to EmDash `1.5.0`. The exact package versions were installed because npm has no `1.5` dist-tag and `latest` has moved on to `1.7.1`. The upgrade did not apply a database migration or deploy the site.
 
 ## Package changes
 
-- `@emdash-cms/cloudflare`: `1.3.1` → `1.4.0` (`^1.3.1` → `^1.4.0`)
-- `emdash`: `1.3.1` → `1.4.0` (`^1.3.1` → `^1.4.0`)
+- `@emdash-cms/cloudflare`: `1.4.0` → `1.5.0` (`^1.4.0` → `1.5.0`)
+- `emdash`: `1.4.0` → `1.5.0` (`^1.4.0` → `1.5.0`)
+
+## 1.5-specific assessment
+
+The release adds per-user admin/sidebar customisation, optional co-editing, stricter Portable Text and EmDash configuration types, date-field options, image formats/placeholders, local seed media, recovery revisions, and several fixes. This site does not enable co-editing, sandboxed plugins, or the affected optional features. The stricter Portable Text types did affect existing render calls; those values are now explicitly typed as `PortableTextBlock[]`.
 
 ## Release entries to assess
 
@@ -239,9 +243,9 @@ Use the refreshed `upgrading-emdash` skill for this work order. If the skills co
 
 ## Core database migrations
 
-Installed EmDash changed from `1.3.1` to `1.4.0`.
+Installed EmDash changed from `1.4.0` to `1.5.0`.
 
-No core migrations were added by this upgrade.
+Core migrations `092_plugin_kv_options` through `097_room_storage` were added by this upgrade. The generated manifest fingerprint is `36ade5111fb27ab5a825b90e4bb60c3d7129d75e12a34f71d9b67d5cf2a5fc1b`.
 
 Build the upgraded project and inspect the exact database target:
 
