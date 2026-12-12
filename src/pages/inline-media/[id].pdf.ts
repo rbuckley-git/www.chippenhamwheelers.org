@@ -61,12 +61,22 @@ function notFound(): Response {
 
 async function servePdf(context: Parameters<APIRoute>[0]): Promise<Response> {
 	const { id: routeId } = context.params;
-	const routeValue = routeId?.replace(/\.pdf$/i, "");
+	let routeValue = routeId?.replace(/\.pdf$/i, "");
+	if (routeValue) {
+		try {
+			routeValue = decodeURIComponent(routeValue);
+		} catch {
+			return notFound();
+		}
+	}
 	const emdash = context.locals.emdash;
 
 	if (
 		!routeValue ||
-		!/^[0-9A-HJKMNP-TV-Z]+(?:\.[0-9A-HJKMNP-TV-Z]+)?$/i.test(routeValue) ||
+		routeValue.length > 255 ||
+		/[\u0000-\u001F\u007F/\\]/.test(routeValue) ||
+		routeValue === "." ||
+		routeValue === ".." ||
 		!emdash?.storage
 	) {
 		return notFound();
@@ -120,6 +130,75 @@ async function servePdf(context: Parameters<APIRoute>[0]): Promise<Response> {
 				};
 				break;
 			}
+		}
+
+		// Upload replacement keys may insert a second ULID before the
+		// extension, for example `storage-id.replacement-id.pdf`. In that
+		// format the first ULID is not the database media ID, but it remains
+		// a stable prefix users may have copied from the original URL.
+		if (!media && /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(routeValue)) {
+			const row = await db
+				.selectFrom("media")
+				.selectAll()
+				.where("storage_key", "like", `${routeValue}.%`)
+				.executeTakeFirst();
+			if (row) {
+				media = {
+					id: row.id,
+					filename: row.filename,
+					mimeType: row.mime_type,
+					size: row.size,
+					width: row.width,
+					height: row.height,
+					focalX: row.focal_x,
+					focalY: row.focal_y,
+					alt: row.alt,
+					caption: row.caption,
+					storageKey: row.storage_key,
+					status: row.status as "pending" | "ready" | "failed",
+					contentHash: row.content_hash,
+					blurhash: row.blurhash,
+					dominantColor: row.dominant_color,
+					createdAt: row.created_at,
+					authorId: row.author_id,
+					folderId: row.folder_id,
+				};
+			}
+		}
+	}
+
+	// Convenience fallback for human-readable PDF links. Filenames are not
+	// guaranteed to be unique or permanent, so this is deliberately checked
+	// after the stable ID and storage-key lookups.
+	if (!media) {
+		const row = await db
+			.selectFrom("media")
+			.selectAll()
+			.where("filename", "=", `${routeValue}.pdf`)
+			.where("mime_type", "=", "application/pdf")
+			.where("status", "=", "ready")
+			.executeTakeFirst();
+		if (row) {
+			media = {
+				id: row.id,
+				filename: row.filename,
+				mimeType: row.mime_type,
+				size: row.size,
+				width: row.width,
+				height: row.height,
+				focalX: row.focal_x,
+				focalY: row.focal_y,
+				alt: row.alt,
+				caption: row.caption,
+				storageKey: row.storage_key,
+				status: row.status as "pending" | "ready" | "failed",
+				contentHash: row.content_hash,
+				blurhash: row.blurhash,
+				dominantColor: row.dominant_color,
+				createdAt: row.created_at,
+				authorId: row.author_id,
+				folderId: row.folder_id,
+			};
 		}
 	}
 	if (!media || media.status !== "ready" || media.mimeType !== "application/pdf") {
